@@ -13,7 +13,12 @@ const state = {
   data: { tagGroups: [], activityGroups: [], works: [], activities: [] },
   view: "work",          // "work" | "activity"
   selected: new Set(),   // 고른 순서대로 쌓임 (로고 색은 마지막 것)
+  mode: readMode(),      // WORK 보기 방식: "grid" | "list" (이 브라우저에 기억)
+  sort: "year",          // 목록 보기 정렬: "year" | "title"
 };
+function readMode() {
+  try { return localStorage.getItem("dby-mode") === "list" ? "list" : "grid"; } catch { return "grid"; }
+}
 
 // ---------- 화면별 설정 ----------
 const VIEWS = {
@@ -77,7 +82,59 @@ function buildSentence() {
        <span id="genre-line">${chipGroup(genreTags)}<span class="w" id="end2"></span></span>`
     : `${lead}
        <span id="genre-line">${chipGroup(kindTags)}<span class="w" id="end2"></span></span>`;
-  $("#mini").innerHTML = [...kindTags, ...genreTags].map((t) => chipHtml(t, { count: false })).join("") + `<p class="count" id="mini-count"></p>`;
+  $("#sentence").classList.remove("unfold");
+  foldGenres();
+  // 폰: 고른 태그만 가로로 + 개수 + 문장으로 돌아가는 버튼 (데스크톱은 모든 태그)
+  $("#mini").innerHTML = `<div class="mini-tags">${[...kindTags, ...genreTags].map((t) => chipHtml(t, { count: false })).join("")}</div>`
+    + `<p class="count" id="mini-count"></p>`
+    + `<button type="button" class="mini-up" data-to-filter>태그 고르기 ↑</button>`;
+  if ($("#sheet").open) $("#sheet").close();
+}
+
+// 폰: 위 바의 "태그 고르기" → 아래에서 시트가 올라와 바로 고름 (문장까지 올라가지 않아도 되게)
+function sheetHtml() {
+  const groups = state.view === "work"
+    ? [["작업 종류", kindTags], ["장르", genreTags]]
+    : [["활동", kindTags]];
+  const n = visibleItems().length;
+  return `<div class="grip" aria-hidden="true"></div>
+    ${groups.map(([label, tags]) => `<h3>${label}</h3><div class="sheet-chips">${tags.map((t) => chipHtml(t)).join("")}</div>`).join("")}
+    <div class="sheet-done">
+      <button type="button" data-clear>모두 지우기</button>
+      <button type="button" class="go" data-sheet-close>${view().unit} ${n}개 보기</button>
+    </div>`;
+}
+function openSheet() {
+  $("#sheet").innerHTML = sheetHtml();
+  document.documentElement.classList.add("modal-open");
+  $("#sheet").showModal();
+  updateSentence(); // 시트 안 태그의 개수·선택 상태
+}
+
+// 폰: 장르가 많아 문장이 화면을 다 덮으므로 앞의 몇 개만 두고 "외 N개 +"로 접는다
+// (고른 태그는 접혀 있어도 보임. 접히는 건 CSS의 max-width: 700px 안에서만)
+const FOLD_AT = 3;
+function foldGenres() {
+  document.querySelectorAll(".more-tags").forEach((b) => b.remove());
+  const chips = [...document.querySelectorAll("#genre-line .chip")];
+  if (state.view !== "work" || chips.length <= FOLD_AT + 1) return;
+  chips.slice(FOLD_AT).forEach((c) => c.classList.add("fold"));
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "more-tags";
+  btn.dataset.unfold = "";
+  chips[chips.length - 1].before(btn); // 끝말("등을 만듭니다.") 바로 앞
+}
+function updateFold() {
+  const btn = $(".more-tags");
+  if (!btn) return;
+  const hidden = [...document.querySelectorAll("#genre-line .chip.fold:not(.on)")].length;
+  btn.textContent = `외 ${hidden}개 +`;
+  // 장르를 골랐으면 "웹툰을 만듭니다." 사이에 끼지 않게 문장 끝(PDF 뒤)으로, 아니면 끝말 바로 앞
+  const end = $("#end2").closest(".bind") || $("#end2");
+  if (genreTags.some((t) => state.selected.has(t))) $("#pdf-btn").after(btn);
+  else end.before(btn);
+  btn.hidden = !hidden || $("#sentence").classList.contains("unfold");
 }
 
 // 한 줄 조립: 태그 순서는 그대로, 끝말("작업으로" / "을 만듭니다.")은 항상 줄 맨 끝
@@ -138,18 +195,24 @@ function updateSentence() {
 
   // PDF 버튼은 선택과 상관없이 항상 문장 맨 끝
   (end2.closest(".bind") || end2).after($("#pdf-btn"));
+  updateFold(); // PDF 버튼 위치가 정해진 뒤에 ("외 N개 +"가 그 뒤에 붙을 수 있으므로)
 }
 
-function updateCount(n) {
+function updateCount(n, { tick = true } = {}) {
   const total = view().items().length;
   const clear = state.selected.size ? '<button type="button" data-clear>모두 보기</button>' : "";
-  $("#count").innerHTML = `<b>${n}</b> / ${total}개 ${view().unit}${clear}`;
+  const prev = $("#count-n") ? +$("#count-n").textContent : n;
+  $("#count").innerHTML = `<b id="count-n">${prev}</b> / ${total}개 ${view().unit}${clear}`;
+  tickNumber($("#count-n"), n, { from: tick ? prev : n }); // 바뀐 개수를 짧게 세어 보여줌
   $("#mini-count").innerHTML = `${n} / ${total}${clear}`;
+  const go = $("#sheet [data-sheet-close]");
+  if (go) go.textContent = `${view().unit} ${n}개 보기`;
 }
 
-// 새로 들어오는 항목만 짧게 나타나게
-function enter(el) {
+// 새로 들어오는 항목만 짧게 나타나게 (여러 개면 순서대로 조금씩 늦게)
+function enter(el, i = 0) {
   el.classList.remove("enter");
+  el.style.setProperty("--d", `${Math.min(i, 15) * 35}ms`);
   void el.offsetWidth;
   el.classList.add("enter");
 }
@@ -157,19 +220,29 @@ function enter(el) {
 // ---------- WORK: 작업 타일 (5열 4:5) → 누르면 작업 페이지 ----------
 const tileEls = new Map(); // 작업 id → 타일 요소 (필터가 바뀌어도 다시 만들지 않고 재사용)
 
+// 작업 종류 색들 → 타일 아래 색 띠 (여러 개면 나눠서)
+function kindBand(w) {
+  const colors = w.tags.map(tagColor).filter(Boolean);
+  if (colors.length < 2) return colors[0] || "transparent";
+  const step = 100 / colors.length;
+  return `linear-gradient(90deg, ${colors.map((c, i) => `${c} ${i * step}% ${(i + 1) * step}%`).join(", ")})`;
+}
+
 function createTile(w) {
   const el = document.createElement("article");
   el.className = "tile";
   el.dataset.id = w.id;
+  // 이미지가 받아지기 전에는 그 작업의 대표색(build.py가 계산)을 바탕으로
+  const style = `--band:${kindBand(w)};${w.color ? `--bgc:${w.color}` : ""}`;
   el.innerHTML = `
     <a class="tile-link" href="${pageUrl(w)}" data-go>
-      <span class="tile-btn">
+      <span class="tile-btn" style="${esc(style)}">
         ${coverHtml(w)}
         ${w.clips?.length ? `<video class="tile-clip" src="${fileUrl(w.clips[0].src)}" muted loop playsinline preload="metadata"></video>` : ""}
         ${w.videos?.length || w.clips?.length ? `<span class="video-badge" title="영상 포함">▶</span>` : ""}
       </span>
       <span class="tile-head">
-        <span class="tile-title">${esc(w.title)}</span>
+        <span class="tile-title">${esc(w.title)}${w.client ? `<span class="tile-client">${esc(w.client)}</span>` : ""}</span>
         ${w.year ? `<span class="tile-year">${esc(w.year)}</span>` : ""}
       </span>
     </a>
@@ -202,16 +275,100 @@ function renderGrid(visible, { animated = true } = {}) {
   const grid = $("#work");
   const ids = new Set(visible.map((w) => w.id));
   grid.querySelectorAll(".tile").forEach((el) => { if (!ids.has(el.dataset.id)) el.remove(); });
+  let fresh = 0;
   for (const w of visible) {
     if (!tileEls.has(w.id)) tileEls.set(w.id, createTile(w));
     const el = tileEls.get(w.id);
-    if (animated && !el.isConnected) enter(el);
+    if (animated && !el.isConnected) enter(el, fresh++);
     grid.appendChild(el); // 순서 맞추기 (이미 있으면 이동)
     // 선택한 장르는 작업 아래 태그에서도 진하게
     el.querySelectorAll("[data-tag-label]").forEach((s) => s.classList.toggle("hit", state.selected.has(s.dataset.tagLabel)));
   }
   grid.querySelector(".empty")?.remove();
   if (!visible.length) grid.insertAdjacentHTML("beforeend", `<p class="empty">조건에 맞는 작업이 없습니다.</p>`);
+}
+
+// ---------- WORK 목록 보기: 한 작업 = 한 줄 (번호 · 제목 · 클라이언트 · 작업 종류·장르 · 연도) ----------
+// 101개를 한눈에 훑는 용도. 마우스를 올리면 대표 이미지가 커서를 따라 뜸
+function sortedForList(items) {
+  return [...items].sort(state.sort === "title"
+    ? (a, b) => a.title.localeCompare(b.title, "ko")
+    : (a, b) => String(b.year).localeCompare(String(a.year)) || a.title.localeCompare(b.title, "ko"));
+}
+
+function renderList(visible, { animated = true } = {}) {
+  const rows = sortedForList(visible);
+  const sortBtn = (key, label, cls = "") => `<button type="button" class="${cls}${state.sort === key ? " on" : ""}" data-sort="${key}">${label}</button>`;
+  $("#list").innerHTML = `
+    <div class="list-head">
+      <span class="no">NO.</span>${sortBtn("title", "제목")}<span class="cl">클라이언트</span><span class="tg">작업 종류 · 장르</span>${sortBtn("year", "연도", "yr")}
+    </div>` + rows.map((w, i) => {
+      const cover = w.cover ? fileUrl(w.cover) : w.videos?.[0] ? `https://i.ytimg.com/vi/${w.videos[0].id}/hqdefault.jpg` : "";
+      const genres = w.tags.filter((t) => !tagColor(t));
+      return `<a class="row${animated ? " enter" : ""}" style="--d:${Math.min(i, 15) * 20}ms;${w.color ? `--bgc:${w.color}` : ""}" href="${pageUrl(w)}" data-go data-id="${esc(w.id)}" data-cover="${esc(cover)}">
+        <span class="no">${cover ? `<img src="${esc(cover)}" alt="" loading="lazy">` : ""}<em>${String(i + 1).padStart(3, "0")}</em></span>
+        <span class="ttl">${esc(w.title)}${w.videos?.length || w.clips?.length ? "<small>▶</small>" : ""}</span>
+        <span class="cl">${esc(w.client)}</span>
+        <span class="tg">${w.tags.filter(tagColor).map((t) => `<i title="${esc(t)}" style="--c:${esc(tagColor(t))}"></i>`).join("")}${genres.map((t) => `<span class="${state.selected.has(t) ? "hit" : ""}">${esc(t)}</span>`).join(", ")}</span>
+        <span class="yr">${esc(w.year)}</span>
+      </a>`;
+    }).join("") + (rows.length ? "" : `<p class="empty">조건에 맞는 작업이 없습니다.</p>`);
+}
+
+// 작업 페이지의 이전/다음은 지금 화면에 보이는 순서대로
+function displayedItems() {
+  const v = visibleItems();
+  return state.view === "work" && state.mode === "list" ? sortedForList(v) : v;
+}
+
+// ---------- 마우스: 그리드 = 커서가 작업 종류 색 알약으로 / 목록 = 대표 이미지가 커서를 따라옴 ----------
+const pointerEl = $("#pointer");
+const floatEl = $("#float");
+const isDark = (hex) => {
+  const n = parseInt(String(hex).slice(1), 16);
+  return Number.isNaN(n) || ((n >> 16) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11) < 110;
+};
+function hideCursorBits() {
+  pointerEl.classList.remove("show");
+  floatEl.classList.remove("show");
+}
+if (canHover) {
+  document.addEventListener("mousemove", (e) => {
+    const tile = e.target.closest?.("#work .tile");
+    const row = e.target.closest?.("#list .row");
+    if (!tile && !row) return hideCursorBits();
+    if (tile) {
+      floatEl.classList.remove("show");
+      const w = state.data.works.find((x) => x.id === tile.dataset.id);
+      if (!w) return;
+      if (pointerEl.dataset.id !== w.id) {
+        const color = w.tags.map(tagColor).find(Boolean) || "#111";
+        pointerEl.dataset.id = w.id;
+        pointerEl.innerHTML = `${esc(w.title)}${w.client ? `<small>${esc(w.client)}</small>` : ""}`;
+        pointerEl.style.setProperty("--c", color);
+        pointerEl.classList.toggle("dark", isDark(color));
+        pointerEl.classList.toggle("two", !!w.client);
+      }
+      const x = Math.min(e.clientX + 14, innerWidth - pointerEl.offsetWidth - 8);
+      pointerEl.style.transform = `translate(${x}px, ${e.clientY + 16}px)`;
+      pointerEl.classList.add("show");
+    } else {
+      pointerEl.classList.remove("show");
+      if (!row.dataset.cover) return floatEl.classList.remove("show");
+      if (floatEl.dataset.src !== row.dataset.cover) {
+        floatEl.dataset.src = row.dataset.cover;
+        floatEl.style.setProperty("--bgc", row.style.getPropertyValue("--bgc") || "");
+        floatEl.innerHTML = `<img src="${esc(row.dataset.cover)}" alt="">`;
+      }
+      const w = floatEl.offsetWidth, h = floatEl.offsetHeight;
+      const x = e.clientX + 28 + w > innerWidth - 16 ? e.clientX - w - 28 : e.clientX + 28;
+      const y = Math.min(Math.max(e.clientY - h / 2, 16), innerHeight - h - 16);
+      floatEl.style.transform = `translate(${x}px, ${y}px)`;
+      floatEl.classList.add("show");
+    }
+  });
+  addEventListener("scroll", hideCursorBits, { passive: true });
+  document.addEventListener("mouseleave", hideCursorBits);
 }
 
 // ---------- ACTIVITY: 한 활동 = 한 줄 ----------
@@ -280,7 +437,7 @@ addEventListener("resize", () => document.querySelectorAll(".act").forEach(check
 
 // 태그에 마우스를 올리면: 해당 없는 항목을 흐리게 (누르기 전 미리보기)
 function peek(tag) {
-  const box = state.view === "work" ? $("#work") : $("#activity");
+  const box = state.view === "activity" ? $("#activity") : state.mode === "list" ? $("#list") : $("#work");
   box.classList.toggle("peeking", !!tag);
   box.querySelectorAll("[data-id]").forEach((el) => {
     const it = view().items().find((x) => x.id === el.dataset.id);
@@ -308,16 +465,39 @@ function updateLogo() {
   setLogoColor(last && tagColor(last));
 }
 
-function render(opts) {
+function render(opts = {}) {
   for (const t of state.selected) if (!tagInfo.has(t)) state.selected.delete(t);
   writeHash();
   const visible = visibleItems();
+  if ($("#sheet").open) $("#sheet").innerHTML = sheetHtml();
   updateSentence();
   updateLogo();
-  updateCount(visible.length);
-  if (state.view === "work") renderGrid(visible, opts);
-  else renderActivities(visible, opts);
+  updateCount(visible.length, { tick: opts.animated !== false });
+  showBoxes();
+  if (state.view === "activity") renderActivities(visible, opts);
+  else if (state.mode === "list") renderList(visible, opts);
+  else renderGrid(visible, opts);
   $("#pdf-btn").disabled = !visible.length;
+}
+
+// 지금 화면(WORK 그리드 / WORK 목록 / ACTIVITY)에 맞는 칸만 보이게
+function showBoxes() {
+  const v = state.view;
+  $("#work").hidden = !(v === "work" && state.mode === "grid");
+  $("#list").hidden = !(v === "work" && state.mode === "list");
+  $("#activity").hidden = v !== "activity";
+  $("#views").hidden = v !== "work";
+  document.querySelectorAll("[data-mode]").forEach((b) => {
+    b.classList.toggle("on", b.dataset.mode === state.mode);
+    b.setAttribute("aria-pressed", b.dataset.mode === state.mode);
+  });
+}
+
+function setMode(m) {
+  state.mode = m;
+  try { localStorage.setItem("dby-mode", m); } catch {}
+  hideCursorBits();
+  render();
 }
 
 // WORK ↔ ACTIVITY 전환 (선택한 태그는 화면마다 따로이므로 비움)
@@ -327,8 +507,6 @@ function setView(v, { keepTags = false } = {}) {
   if (changed && !keepTags) state.selected.clear();
   document.body.dataset.page = v;
   document.querySelectorAll("button[data-view]").forEach((b) => b.classList.toggle("on", b.dataset.view === v));
-  $("#work").hidden = v !== "work";
-  $("#activity").hidden = v !== "activity";
   indexTags();
   buildSentence();
   render({ animated: false });
@@ -336,7 +514,7 @@ function setView(v, { keepTags = false } = {}) {
 
 // 목록을 한참 내려본 상태에서 필터를 바꾸면 목록 맨 위로
 function scrollToListIfNeeded() {
-  const list = state.view === "work" ? $("#work") : $("#activity");
+  const list = state.view === "activity" ? $("#activity") : state.mode === "list" ? $("#list") : $("#work");
   const top = list.getBoundingClientRect().top + scrollY - 70;
   if (scrollY > top) scrollTo({ top });
 }
@@ -345,14 +523,14 @@ function toggleTag(tag) {
   state.selected.has(tag) ? state.selected.delete(tag) : state.selected.add(tag);
   peek(null);
   render();
-  scrollToListIfNeeded();
+  if (!$("#sheet").open) scrollToListIfNeeded();
 }
 
 // 작업 페이지로 갈 때: 지금 보이는 순서(이전/다음용), 돌아올 주소, 스크롤 위치를 기억
 function rememberNav() {
   saveNav({
     type: state.view,
-    ids: visibleItems().map((x) => x.id),
+    ids: displayedItems().map((x) => x.id),
     back: location.pathname + location.search + location.hash,
     label: state.selected.size ? [...state.selected].join(" · ") : "",
   });
@@ -369,6 +547,22 @@ document.addEventListener("click", (e) => {
     setView(v.dataset.view);
     return scrollToListIfNeeded();
   }
+  if (e.target.closest("[data-unfold]")) {
+    $("#sentence").classList.add("unfold");
+    return updateFold();
+  }
+  if (e.target.closest("[data-to-filter]")) {
+    if (isMobile()) return openSheet(); // 폰: 아래에서 태그 시트
+    return scrollTo({ top: $("#sentence").getBoundingClientRect().top + scrollY - 16, behavior: "smooth" });
+  }
+  if (e.target.closest("[data-sheet-close]")) {
+    $("#sheet").close();
+    return scrollToListIfNeeded();
+  }
+  const mode = e.target.closest("[data-mode]");
+  if (mode) return setMode(mode.dataset.mode);
+  const sort = e.target.closest("[data-sort]");
+  if (sort) { state.sort = sort.dataset.sort; return render({ animated: false }); }
   if (e.target.closest("[data-clear]")) {
     state.selected.clear();
     render();
@@ -431,6 +625,8 @@ function setData(data) {
   data.works = shuffled(data.works, sessionSeed());
   state.data = data;
   contactData = data;
+  searchData = data;
+  renderFooter(data);
   // 데이터가 바뀌면 타일을 새로 만든다 (내용이 바뀌었을 수 있으므로)
   tileEls.clear();
   actEls.clear();
@@ -441,13 +637,17 @@ function setData(data) {
 
 (async () => {
   readHash();
-  inlineLogo().then(updateLogo);
+  const logoReady = inlineLogo();
   try {
     setData(await loadData());
   } catch {
     $("#work").innerHTML = `<p class="empty">works.json을 불러올 수 없습니다. <code>python serve.py</code>로 실행해 주세요.</p>`;
     return;
   }
+  await logoReady;
+  // 처음 들어왔고 아무 태그도 안 골랐으면: 로고 [바이]가 작업 종류 색을 한 번 훑음
+  if (!state.selected.size) await logoIntro(state.data.tagGroups[0]?.tags.map((t) => t.color).filter(Boolean) || []);
+  updateLogo();
 
   // 작업 페이지에서 뒤로 돌아왔으면 보던 위치로
   const nav = performance.getEntriesByType("navigation")[0];

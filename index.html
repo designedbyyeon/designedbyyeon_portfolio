@@ -14,6 +14,7 @@
       <img src="source/logo.svg" alt="디자인드바이연">
     </a>
     <nav class="nav" aria-label="주요 메뉴">
+      <button type="button" class="search-btn" data-cmd aria-label="작업 검색">검색 <kbd>Ctrl K</kbd></button>
       <button type="button" data-view="work" class="on">WORK</button>
       <button type="button" data-view="activity">ACTIVITY</button>
       <button type="button" data-contact>CONTACT</button>
@@ -24,6 +25,11 @@
   <section class="sentence" id="sentence" aria-label="태그 필터" aria-live="polite"></section>
   <div class="actions" id="actions">
     <p class="count" id="count"></p>
+    <!-- WORK: 그리드 ↔ 목록 -->
+    <div class="views" id="views" role="group" aria-label="보기 방식">
+      <button type="button" data-mode="grid">그리드</button>
+      <button type="button" data-mode="list">목록</button>
+    </div>
   </div>
   <!-- PDF 버튼: 스크립트가 문장의 끝으로 옮겨 붙인다 -->
   <button type="button" id="pdf-btn" class="pdf-btn"><span class="btn-label">PDF로 다운로드</span> ↓</button>
@@ -32,9 +38,22 @@
   <div class="mini" id="mini"></div>
 
   <main id="work" class="grid"></main>
+  <!-- WORK 목록 보기: 한 작업 = 한 줄 -->
+  <section id="list" class="list" hidden></section>
   <!-- ACTIVITY: 워크숍·강의·아트프로젝트·대외활동. 한 활동 = 한 줄 (글 + 사진 여러 장) -->
   <section id="activity" class="acts" hidden></section>
 
+  <!-- 페이지 끝: 함께한 곳 + 연락처 문장 (shared.js) -->
+  <footer class="foot" id="foot"></footer>
+
+  <!-- 작업 위 커서 알약 / 목록 줄 위 대표 이미지 -->
+  <div class="pointer" id="pointer" aria-hidden="true"></div>
+  <div class="float" id="float" aria-hidden="true"></div>
+
+  <!-- 폰: 아래에서 올라오는 태그 시트 -->
+  <dialog id="sheet" class="sheet" aria-label="태그 고르기"></dialog>
+  <!-- 검색 (Ctrl+K, /) -->
+  <dialog id="cmd" class="cmd" aria-label="작업 검색"></dialog>
   <!-- 연락처 창: contact.txt 내용으로 문장을 만든다 -->
   <dialog id="contact" class="contact" aria-label="연락처"></dialog>
 

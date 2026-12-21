@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>시안 7 — 목록 보기</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="common.css">
+<style>
+  /* 제안: 그리드 ↔ 목록 전환. 목록은 '문장·텍스트'인 사이트 성격을 이어받아
+     101개를 한눈에 훑게 하고, 마우스를 올리면 대표 이미지가 커서를 따라 뜬다. */
+  .bar { display: flex; align-items: baseline; gap: 20px; padding: 28px var(--g) 0; font-size: 13px; }
+  .bar .count { margin-right: auto; }
+  .views { display: flex; gap: 4px; padding: 3px; border-radius: 999px; background: #eee; }
+  .views button { padding: 5px 14px 6px; border-radius: 999px; font-weight: 600; color: var(--muted); }
+  .views button.on { background: #000; color: #fff; }
+
+  .sentence.slim { padding-top: clamp(40px, 5vw, 80px); }
+
+  /* 목록 */
+  .list { padding: 36px var(--g) 160px; }
+  .row, .list-head {
+    display: grid;
+    grid-template-columns: 3.2em minmax(0, 2.4fr) minmax(0, 1.4fr) minmax(0, 1.6fr) 4em;
+    gap: 20px; align-items: baseline;
+  }
+  .list-head { padding: 0 0 10px; border-bottom: 1px solid #000; font-size: 11px; font-weight: 600; letter-spacing: .04em; color: var(--muted); }
+  .list-head button { text-align: left; color: inherit; }
+  .list-head button.on { color: #000; }
+  .list-head button.on::after { content: " ↓"; }
+  .list-head .yr, .row .yr { text-align: right; }
+  .row {
+    padding: 14px 0 15px;
+    border-bottom: 1px solid #e8e8e8;
+    font-size: clamp(15px, 1.25vw, 19px); font-weight: 600; letter-spacing: -0.02em;
+    transition: opacity var(--t), color var(--t);
+  }
+  .row .no { font-size: 12px; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .row .cl { font-size: 14px; font-weight: 400; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .tg { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; font-size: 12px; font-weight: 400; color: var(--muted); }
+  .row .tg i { width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+  .row .yr { font-size: 13px; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .row .ttl { display: inline-flex; align-items: center; gap: 8px; }
+  .row .ttl small { font-size: 10px; color: var(--muted); }
+  @media (hover: hover) {
+    .list:hover .row { opacity: .3; }
+    .list .row:hover { opacity: 1; }
+  }
+  .row.enter { animation: enter .25s ease-out; }
+
+  /* 커서를 따라오는 대표 이미지 */
+  .float {
+    position: fixed; z-index: 40; left: 0; top: 0;
+    width: clamp(180px, 16vw, 260px); aspect-ratio: 4 / 5;
+    background: var(--placeholder); pointer-events: none;
+    opacity: 0; transition: opacity .15s;
+  }
+  .float.show { opacity: 1; }
+  .float img { width: 100%; height: 100%; object-fit: cover; }
+
+  .grid[hidden], .list[hidden] { display: none; }
+
+  @media (max-width: 700px) {
+    .row, .list-head { grid-template-columns: 56px minmax(0, 1fr) 3em; gap: 12px; }
+    .list-head .cl, .list-head .tg, .list-head .no, .row .cl, .row .tg { display: none; }
+    .row .no { grid-row: span 1; }
+    .row .no::before { content: ""; display: block; width: 56px; aspect-ratio: 4 / 5; background: var(--placeholder) var(--img) center / cover; }
+    .row .no { font-size: 0; }
+    .row { align-items: center; padding: 10px 0; }
+    .float { display: none; }
+  }
+</style>
+</head>
+<body>
+  <header class="site-header">
+    <a class="logo" href="../" aria-label="디자인드바이연 홈"><img src="../source/logo.svg" alt="디자인드바이연"></a>
+    <nav class="nav"><button class="on">WORK</button><button>ACTIVITY</button><button>CONTACT</button></nav>
+  </header>
+
+  <section class="sentence slim" id="sentence"></section>
+
+  <div class="bar">
+    <p class="count" id="count"></p>
+    <div class="views" role="tablist" aria-label="보기 방식">
+      <button type="button" data-mode="grid">그리드</button>
+      <button type="button" data-mode="list" class="on">목록</button>
+    </div>
+  </div>
+
+  <main id="grid" class="grid" hidden></main>
+  <section id="list" class="list"></section>
+  <div class="float" id="float"></div>
+
+<script src="../shared.js"></script>
+<script src="common.js"></script>
+<script>
+let mode = "list";
+let sort = "year";
+
+function sentence() {
+  const chip = (t) => {
+    const c = P.colorOf.get(t);
+    const on = P.sel.has(t);
+    return `<button class="chip${c ? " colored" : ""}${on ? " on" : ""}"${c ? ` style="--c:${c}"` : ""} data-tag="${P.esc(t)}">${P.esc(t)}</button>`;
+  };
+  const sep = '<span class="w">, </span>';
+  $("#sentence").classList.toggle("has-sel", P.sel.size > 0);
+  $("#sentence").innerHTML = `<span class="w">그래픽 디자이너 김도연입니다.</span><br>
+    ${P.kinds.map(chip).join(sep)} <span class="w">작업으로</span><br>
+    ${P.genres.map(chip).join(sep)} <span class="w">등을 만듭니다.</span>`;
+}
+
+function rows(list) {
+  const sorted = [...list].sort(sort === "year"
+    ? (a, b) => String(b.year).localeCompare(String(a.year)) || a.title.localeCompare(b.title, "ko")
+    : (a, b) => a.title.localeCompare(b.title, "ko"));
+  $("#list").innerHTML = `
+    <div class="list-head">
+      <span class="no">NO.</span>
+      <button data-sort="title" class="${sort === "title" ? "on" : ""}">제목</button>
+      <span class="cl">클라이언트</span>
+      <span class="tg">작업 종류 · 장르</span>
+      <button data-sort="year" class="yr ${sort === "year" ? "on" : ""}">연도</button>
+    </div>` + sorted.map((w, i) => {
+      const kinds = w.tags.filter((t) => P.colorOf.get(t));
+      const genres = w.tags.filter((t) => !P.colorOf.get(t));
+      const vid = w.videos?.length || w.clips?.length;
+      return `<a class="row enter" href="../work.html?w=${encodeURIComponent(w.id)}" data-cover="${P.esc(P.cover(w))}" style="--img:url('${P.esc(P.cover(w))}')">
+        <span class="no">${String(i + 1).padStart(3, "0")}</span>
+        <span class="ttl">${P.esc(w.title)}${vid ? "<small>▶</small>" : ""}</span>
+        <span class="cl">${P.esc(w.client || "")}</span>
+        <span class="tg">${kinds.map((t) => `<i title="${P.esc(t)}" style="--c:${P.colorOf.get(t)}"></i>`).join("")}${genres.map(P.esc).join(", ")}</span>
+        <span class="yr">${P.esc(w.year || "")}</span>
+      </a>`;
+    }).join("");
+}
+
+function grid(list) {
+  $("#grid").innerHTML = list.map((w) => `
+    <article class="tile"><a class="tile-link" href="../work.html?w=${encodeURIComponent(w.id)}">
+      <span class="tile-btn"><img class="loaded" src="${P.esc(P.cover(w))}" alt="" loading="lazy"></span>
+      <span class="tile-head"><span class="tile-title">${P.esc(w.title)}</span><span class="tile-year">${P.esc(w.year || "")}</span></span>
+    </a></article>`).join("");
+}
+
+function render() {
+  const v = P.visible();
+  sentence();
+  $("#count").innerHTML = `<b>${v.length}</b> / ${P.data.works.length}개 작업`;
+  $("#grid").hidden = mode !== "grid";
+  $("#list").hidden = mode !== "list";
+  mode === "grid" ? grid(v) : rows(v);
+  document.querySelectorAll("[data-mode]").forEach((b) => b.classList.toggle("on", b.dataset.mode === mode));
+  const last = [...P.sel].reverse().find((t) => P.colorOf.get(t));
+  setLogoColor(last && P.colorOf.get(last));
+}
+
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("[data-tag]");
+  if (t) return P.toggle(t.dataset.tag);
+  const m = e.target.closest("[data-mode]");
+  if (m) { mode = m.dataset.mode; return render(); }
+  const s = e.target.closest("[data-sort]");
+  if (s) { sort = s.dataset.sort; return render(); }
+});
+
+// 커서를 따라오는 대표 이미지
+const fl = $("#float");
+document.addEventListener("mousemove", (e) => {
+  const row = e.target.closest(".row");
+  if (!row) return fl.classList.remove("show");
+  if (fl.dataset.src !== row.dataset.cover) {
+    fl.dataset.src = row.dataset.cover;
+    fl.innerHTML = `<img src="${row.dataset.cover}" alt="">`;
+  }
+  const w = fl.offsetWidth, h = fl.offsetHeight;
+  const x = Math.min(e.clientX + 24, innerWidth - w - 16);
+  const y = Math.min(Math.max(e.clientY - h / 2, 16), innerHeight - h - 16);
+  fl.style.transform = `translate(${x}px, ${y}px)`;
+  fl.classList.add("show");
+});
+document.addEventListener("mouseleave", () => fl.classList.remove("show"));
+
+P.onChange(render);
+inlineLogo();
+P.load().then(render);
+</script>
+</body>
+</html>

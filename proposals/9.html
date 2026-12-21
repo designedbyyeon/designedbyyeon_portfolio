@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>시안 9 — 디테일 다듬기</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="common.css">
+<style>
+  /* 제안: 구조는 지금 그대로, 작은 부품만 다듬기
+     ① 로고 [바이]: 처음 들어올 때 작업 종류 색을 한 번 훑고 회색으로 (장치가 있다는 걸 알림)
+     ② 타일: 이미지가 뜨기 전 회색 대신 그 작업의 대표색
+     ③ 타일 아래: 클라이언트를 함께, 마우스를 올리면 작업 종류 색 띠
+     ④ 푸터: 연락처 문장을 페이지 끝에 (작업을 다 본 사람이 바로 연락할 수 있게)
+     ⑤ 연락처 알약: 작업 종류 색 대신 검정 선 (노랑 = 한글레터링으로 읽히지 않게) */
+  .sentence.slim { padding-top: clamp(40px, 5vw, 80px); }
+
+  .tile-btn { background: var(--bgc, var(--placeholder)); transition: background-color .4s; }
+  .tile-btn::after {
+    content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 5px;
+    background: var(--band, transparent);
+    transform: scaleY(0); transform-origin: bottom; transition: transform .2s ease;
+  }
+  @media (hover: hover) { .tile:hover .tile-btn::after { transform: none; } }
+  .tile-client { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); font-weight: 400; }
+
+  /* 데모: 대표색이 보이도록 이미지를 늦게 띄움 */
+  .slow .tile-btn img { opacity: 0 !important; }
+
+  .demo-bar { display: flex; gap: 8px; justify-content: flex-end; padding: 0 var(--g); margin-top: -18px; font-size: 12px; }
+  .demo-bar button { padding: 5px 12px 6px; border-radius: 999px; box-shadow: inset 0 0 0 1px #000; }
+  .demo-bar button:hover { background: #000; color: #fff; }
+
+  /* 푸터 */
+  .foot { padding: clamp(64px, 8vw, 140px) var(--g) 100px; border-top: 1px solid #e8e8e8; }
+  .foot .contact-text { max-width: 1100px; }
+  .line-chip {
+    display: inline-flex; padding: .16em .78em .2em; margin: .06em; border-radius: 999px;
+    box-shadow: inset 0 0 0 2px #000; line-height: 1.3; letter-spacing: -0.03em; white-space: nowrap;
+    transition: background-color .15s, color .15s;
+  }
+  .line-chip:hover { background: #000; color: #fff; }
+  .foot-bottom { display: flex; justify-content: space-between; margin-top: clamp(48px, 6vw, 96px); font-size: 12px; color: var(--muted); }
+  .foot-bottom button { color: #000; font-weight: 600; }
+  .foot-bottom button:hover { text-decoration: underline; text-underline-offset: 3px; }
+</style>
+</head>
+<body>
+  <header class="site-header">
+    <a class="logo" href="../" aria-label="디자인드바이연 홈"><img src="../source/logo.svg" alt="디자인드바이연"></a>
+    <nav class="nav"><button class="on">WORK</button><button>ACTIVITY</button><button>CONTACT</button></nav>
+  </header>
+  <section class="sentence slim" id="sentence"></section>
+  <div class="actions"><p class="count" id="count"></p></div>
+  <div class="demo-bar">
+    <button type="button" id="replay">① 로고 인트로 다시 보기</button>
+    <button type="button" id="slow">② 로딩 중 모습 보기</button>
+  </div>
+  <main id="grid" class="grid"></main>
+  <footer class="foot" id="foot"></footer>
+
+<script src="../shared.js"></script>
+<script src="common.js"></script>
+<script>
+// ① 로고 인트로: 작업 종류 색을 차례로 한 번 훑고 원래 회색으로
+async function logoIntro() {
+  const colors = P.kinds.map((t) => P.colorOf.get(t));
+  for (const c of colors) {
+    setLogoColor(c);
+    await new Promise((r) => setTimeout(r, 260));
+  }
+  setLogoColor(null);
+}
+
+// ② 대표색: 실제 사이트에서는 build.py가 미리 계산해 works.json에 넣는 방식 (여기선 시안이라 브라우저에서 계산)
+function avgColor(img) {
+  try {
+    const c = document.createElement("canvas");
+    c.width = c.height = 8;
+    const x = c.getContext("2d", { willReadFrequently: true });
+    x.drawImage(img, 0, 0, 8, 8);
+    const d = x.getImageData(0, 0, 8, 8).data;
+    let r = 0, g = 0, b = 0;
+    for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; }
+    const n = d.length / 4;
+    return `rgb(${r / n | 0} ${g / n | 0} ${b / n | 0})`;
+  } catch { return null; }
+}
+
+function sentence() {
+  const chip = (t) => {
+    const c = P.colorOf.get(t);
+    return `<button class="chip${c ? " colored" : ""}${P.sel.has(t) ? " on" : ""}"${c ? ` style="--c:${c}"` : ""} data-tag="${P.esc(t)}">${P.esc(t)}</button>`;
+  };
+  const sep = '<span class="w">, </span>';
+  $("#sentence").classList.toggle("has-sel", P.sel.size > 0);
+  $("#sentence").innerHTML = `<span class="w">그래픽 디자이너 김도연입니다.</span><br>
+    ${P.kinds.map(chip).join(sep)} <span class="w">작업으로</span><br>
+    ${P.genres.map(chip).join(sep)} <span class="w">등을 만듭니다.</span>`;
+}
+
+function render() {
+  const v = P.visible();
+  sentence();
+  $("#count").innerHTML = `<b>${v.length}</b> / ${P.data.works.length}개 작업`;
+  $("#grid").innerHTML = v.map((w) => {
+    const kinds = w.tags.filter((t) => P.colorOf.get(t)).map((t) => P.colorOf.get(t));
+    // 작업 종류가 여러 개면 색 띠를 나눠서
+    const band = kinds.length > 1
+      ? `linear-gradient(90deg, ${kinds.map((c, i) => `${c} ${i / kinds.length * 100}% ${(i + 1) / kinds.length * 100}%`).join(", ")})`
+      : kinds[0] || "transparent";
+    const cached = colorCache.get(w.id);
+    return `<article class="tile"><a class="tile-link" href="../work.html?w=${encodeURIComponent(w.id)}">
+      <span class="tile-btn" style="--band:${band};${cached ? `--bgc:${cached}` : ""}"><img src="${P.esc(P.cover(w))}" alt="" loading="lazy" data-id="${P.esc(w.id)}"></span>
+      <span class="tile-head"><span class="tile-title">${P.esc(w.title)}${w.client ? `<span class="tile-client">${P.esc(w.client)}</span>` : ""}</span><span class="tile-year">${P.esc(w.year || "")}</span></span>
+    </a></article>`;
+  }).join("");
+  document.querySelectorAll("#grid img").forEach((img) => {
+    const done = () => {
+      img.classList.add("loaded");
+      const c = colorCache.get(img.dataset.id) || avgColor(img);
+      if (c) { colorCache.set(img.dataset.id, c); img.parentElement.style.setProperty("--bgc", c); }
+    };
+    img.complete ? done() : img.addEventListener("load", done, { once: true });
+  });
+}
+const colorCache = new Map();
+
+// ④⑤ 푸터: 연락처 문장, 알약은 검정 선
+function footer() {
+  const c = P.data.contact || {};
+  const pill = (text, href) => `<a class="line-chip" href="${P.esc(href)}"${href.startsWith("http") ? ' target="_blank" rel="noopener"' : ""}>${P.esc(text)}</a>`;
+  const id = (c.instagram || "").replace(/^@/, "");
+  const lines = ["<span class='soft'>여기까지 봐주셔서 감사합니다.</span>"];
+  if (c.email) lines.push(`프로젝트는 <span class="bind">${pill(c.email, "mailto:" + c.email)}${towardJosa(c.email)}</span> 보내주세요.`);
+  if (c.phone) lines.push(`급한 일은 <span class="bind">${pill(c.phone, "tel:" + c.phone.replace(/[^\d+]/g, ""))}${towardJosa(c.phone)}</span> 연락 주세요.`);
+  if (id) lines.push(`새 작업은 <span class="bind">${pill("@" + id, `https://www.instagram.com/${id}/`)}에</span> 먼저 올라옵니다.`);
+  $("#foot").innerHTML = `
+    <p class="contact-text">${lines.join("<br>")}</p>
+    <div class="foot-bottom"><span>© ${new Date().getFullYear()} 디자인드바이연</span><button type="button" data-top>맨 위로 ↑</button></div>`;
+}
+
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("[data-tag]");
+  if (t) return P.toggle(t.dataset.tag);
+  if (e.target.closest("[data-top]")) scrollTo({ top: 0, behavior: "smooth" });
+});
+$("#replay").addEventListener("click", logoIntro);
+$("#slow").addEventListener("click", () => {
+  $("#grid").classList.add("slow");
+  setTimeout(() => $("#grid").classList.remove("slow"), 1600);
+});
+
+P.onChange(render);
+P.load().then(async () => {
+  render();
+  footer();
+  await inlineLogo();
+  logoIntro();
+});
+</script>
+</body>
+</html>

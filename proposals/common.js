@@ -49,10 +49,15 @@ const P = {
 
 // 시안 전환 바
 document.addEventListener("DOMContentLoaded", () => {
-  const names = ["인덱스 월", "아치 스트립", "콜라주", "에디토리얼 그리드", "워드마크 스트립", "문장형 필터 (새 제안)"];
-  const cur = +(location.pathname.match(/(\d)\.html/)?.[1] || 0);
+  // 1~6: 9월 레이아웃 시안 (6번이 지금 사이트) / 7~9: 12월, 지금 컨셉을 유지한 부품 단위 제안
+  const names = ["인덱스 월", "아치 스트립", "콜라주", "에디토리얼 그리드", "워드마크 스트립", "문장형 필터",
+    "목록 보기", "작업 페이지 2단", "디테일 다듬기", "컴포넌트 테스트"];
+  const cur = +(location.pathname.match(/(\d+)\.html/)?.[1] || 0);
   const bar = document.createElement("nav");
   bar.className = "switcher";
-  bar.innerHTML = names.map((n, i) => `<a href="${i + 1}.html"${cur === i + 1 ? ' class="on"' : ""}>${i + 1}. ${n}</a>`).join("");
+  const link = (i) => `<a href="${i + 1}.html"${cur === i + 1 ? ' class="on"' : ""}>${i + 1}. ${names[i]}</a>`;
+  bar.innerHTML = cur >= 7
+    ? `<a href="../">← 지금 사이트</a>` + [6, 7, 8, 9].map(link).join("") + `<a href="6.html">9월 시안 보기</a>`
+    : names.map((_, i) => link(i)).join("");
   document.body.appendChild(bar);
 });

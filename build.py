@@ -287,10 +287,53 @@ def finalize_groups(items, groups, warnings):
     return [g for g in groups if g["tags"]], len(used)
 
 
+COLOR_CACHE = ROOT / ".cover-colors.json"  # 대표색 계산 결과 (파일이 바뀌지 않았으면 다시 계산하지 않음)
+
+
+def add_cover_colors(items):
+    """대표 이미지의 평균색을 "color"로 넣는다. 이미지가 받아지기 전 타일 바탕색으로 쓰임.
+    Pillow가 없으면 건너뜀 (사이트는 회색 바탕으로 동작)."""
+    try:
+        from PIL import Image
+    except ImportError:
+        return
+    try:
+        cache = json.loads(COLOR_CACHE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        cache = {}
+    fresh = {}
+    for it in items:
+        cover = it.get("cover")
+        if not cover:
+            continue
+        path = ROOT / cover
+        try:
+            key = f"{cover}|{path.stat().st_mtime_ns}"
+        except OSError:
+            continue
+        color = cache.get(key)
+        if color is None:
+            try:
+                with Image.open(path) as im:
+                    r, g, b = im.convert("RGB").resize((1, 1), Image.Resampling.BOX).getpixel((0, 0))
+                color = f"#{r:02x}{g:02x}{b:02x}"
+            except Exception:
+                color = ""
+        fresh[key] = color
+        if color:
+            it["color"] = color
+    if fresh != cache:
+        try:
+            COLOR_CACHE.write_text(json.dumps(fresh, ensure_ascii=False), encoding="utf-8")
+        except OSError:
+            pass
+
+
 def build(verbose=True):
     warnings = []
     works = load_collection(WORKS_DIR, warnings)
     activities = load_collection(ACTIVITIES_DIR, warnings)
+    add_cover_colors(works + activities)
 
     groups = parse_tag_groups(read_text(TAGS_FILE)) if TAGS_FILE.exists() else []
     aliases = {a: t for g in groups for a, t in g.pop("aliases").items()}

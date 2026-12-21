@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>시안 10 — 컴포넌트 테스트</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="common.css">
+<style>
+  /* 외부 UI 라이브러리(21st.dev · shadcn/ui · Magic UI · Aceternity · Uiverse · Cult UI)에서
+     컨셉(흰 바탕 · 문장형 필터 · 면 알약 · 색/투명도만 짧게)에 맞는 것만 골라
+     React 없이 이 사이트 방식(HTML/CSS/JS)으로 다시 만든 테스트. 오른쪽 아래 패널에서 하나씩 켜고 끔. */
+  .sentence.slim { padding-top: clamp(40px, 5vw, 80px); }
+  .nav .search { display: inline-flex; gap: 6px; align-items: center; }
+  .nav .search kbd { font: inherit; font-size: 10px; padding: 1px 5px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--gray); color: var(--muted); }
+  body:not(.f-command) .nav .search { display: none; }
+
+  /* ---------- 테스트 패널 ---------- */
+  .panel {
+    position: fixed; right: 16px; bottom: 64px; z-index: 90;
+    width: 250px; max-height: calc(100vh - 100px); overflow: auto;
+    padding: 14px 16px 10px; border-radius: 10px;
+    background: #fff; box-shadow: 0 6px 30px rgb(0 0 0 / .14);
+    font-size: 12px;
+  }
+  .panel h2 { display: flex; justify-content: space-between; margin: 0 0 8px; font-size: 13px; }
+  .panel h2 button { color: var(--muted); font-weight: 400; }
+  .panel label { display: grid; grid-template-columns: 16px 1fr; gap: 0 8px; padding: 5px 0; border-top: 1px solid #f0f0f0; cursor: pointer; }
+  .panel label b { font-weight: 600; }
+  .panel label small { grid-column: 2; color: var(--muted); line-height: 1.45; }
+  .panel input { margin: 2px 0 0; accent-color: #000; }
+  .panel.min label { display: none; }
+
+  /* ---------- ① ⌘K 검색 (shadcn/ui Command) ---------- */
+  .cmd { width: min(620px, 100vw - 32px); margin: 12vh auto auto; padding: 0; border: 0; border-radius: 12px; background: #fff; box-shadow: 0 20px 60px rgb(0 0 0 / .25); }
+  .cmd::backdrop { background: rgb(0 0 0 / .35); }
+  .cmd input { width: 100%; padding: 18px 20px; border: 0; border-bottom: 1px solid #eee; font: inherit; font-size: 18px; font-weight: 600; outline: none; background: none; }
+  .cmd ul { list-style: none; margin: 0; padding: 6px; max-height: 56vh; overflow: auto; }
+  .cmd li { display: grid; grid-template-columns: 36px 1fr auto; gap: 12px; align-items: center; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
+  .cmd li.on { background: #f2f2f2; }
+  .cmd li .th { width: 36px; aspect-ratio: 4 / 5; background: var(--placeholder) center / cover; }
+  .cmd li .tg { width: 36px; display: grid; place-items: center; }
+  .cmd li .tg .chip { font-size: 11px; padding: 3px 8px; margin: 0; }
+  .cmd li b { display: block; font-size: 14px; }
+  .cmd li small { color: var(--muted); }
+  .cmd li .dots { display: flex; gap: 4px; }
+  .cmd li .dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--c); }
+  .cmd .sec { padding: 10px 10px 4px; font-size: 11px; color: var(--muted); cursor: default; display: block; }
+  .cmd .none { padding: 24px; text-align: center; color: var(--muted); display: block; cursor: default; }
+  .cmd footer { display: flex; gap: 14px; padding: 10px 16px; border-top: 1px solid #eee; font-size: 11px; color: var(--muted); }
+
+  /* ---------- ② 커서 알약 (Magic UI Pointer · Aceternity Tooltip Card) ---------- */
+  .pointer {
+    position: fixed; left: 0; top: 0; z-index: 60; pointer-events: none;
+    display: flex; flex-direction: column; gap: 1px;
+    padding: 7px 13px 8px; border-radius: 999px;
+    background: var(--c, #111); color: #000; font-size: 13px; font-weight: 700; white-space: nowrap;
+    opacity: 0; transition: opacity .12s;
+  }
+  .pointer small { font-size: 11px; font-weight: 400; opacity: .7; }
+  .pointer.dark { color: #fff; }
+  .pointer.show { opacity: 1; }
+  .pointer.with-sub { border-radius: 16px; }
+  body.f-pointer .tile-link { cursor: none; }
+
+  /* ---------- ③ 숫자 (Magic UI Number Ticker) ---------- */
+  .count b { display: inline-block; min-width: 2ch; }
+
+  /* ---------- ④ 차례로 나타나기 (Magic UI Blur Fade, 블러는 빼고 투명도만) ---------- */
+  body.f-stagger .tile.stag { animation: enter .35s ease-out both; animation-delay: var(--d); }
+
+  /* ---------- ⑤ 대표작 아코디언 (21st.dev Interactive Image Accordion) ---------- */
+  .acc { display: none; gap: 8px; height: clamp(280px, 34vw, 520px); padding: 12px var(--g) 0; }
+  body.f-accordion .acc { display: flex; }
+  .acc a { position: relative; flex: 1; min-width: 0; overflow: hidden; background: var(--placeholder); transition: flex-grow .45s ease; }
+  .acc a:hover, .acc:not(:hover) a:first-child { flex-grow: 4; }
+  .acc img { width: 100%; height: 100%; object-fit: cover; }
+  .acc span { position: absolute; left: 14px; bottom: 12px; padding: 5px 12px 6px; border-radius: 999px; background: var(--c, #fff); font-size: 13px; font-weight: 700; white-space: nowrap; opacity: 0; transition: opacity .2s; }
+  .acc a:hover span, .acc:not(:hover) a:first-child span { opacity: 1; }
+  .acc-label { display: none; padding: 40px var(--g) 0; font-size: 13px; font-weight: 600; }
+  body.f-accordion .acc-label { display: block; }
+
+  /* ---------- ⑥ 태그 시트 (shadcn/ui Drawer · Sheet) ---------- */
+  .topbar {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 30;
+    display: flex; align-items: center; gap: 10px; padding: 10px var(--g);
+    background: rgb(252 252 252 / .96); border-bottom: 1px solid #eee; font-size: 12px; font-weight: 600;
+    transform: translateY(-100%); transition: transform .2s;
+  }
+  .topbar.show { transform: none; }
+  .topbar .sel { display: flex; gap: 5px; overflow: auto; scrollbar-width: none; min-width: 0; }
+  .topbar .chip { flex: none; padding: 5px 11px 6px; margin: 0; }
+  .topbar .count { margin-left: auto; white-space: nowrap; font-weight: 400; }
+  .topbar .open { flex: none; padding: 5px 12px 6px; border-radius: 999px; box-shadow: inset 0 0 0 1.5px #000; white-space: nowrap; }
+  .sheet {
+    position: fixed; inset: auto 0 0 0; width: 100%; max-width: none; max-height: 80vh; margin: 0;
+    padding: 10px var(--g) 28px; border: 0; border-radius: 18px 18px 0 0; background: var(--bg);
+    transform: translateY(100%); transition: transform .25s ease, overlay .25s allow-discrete, display .25s allow-discrete;
+  }
+  .sheet[open] { transform: none; }
+  @starting-style { .sheet[open] { transform: translateY(100%); } }
+  .sheet::backdrop { background: rgb(0 0 0 / .35); }
+  .sheet .grip { width: 40px; height: 4px; margin: 0 auto 18px; border-radius: 4px; background: #ccc; }
+  .sheet h3 { margin: 18px 0 8px; font-size: 12px; color: var(--muted); font-weight: 600; }
+  .sheet .chips { display: flex; flex-wrap: wrap; gap: 6px; font-size: 16px; font-weight: 600; }
+  .sheet .chips .chip { margin: 0; }
+  .sheet .done { display: flex; gap: 10px; margin-top: 24px; }
+  .sheet .done button { flex: 1; padding: 13px; border-radius: 999px; font-weight: 700; box-shadow: inset 0 0 0 1.5px #000; }
+  .sheet .done button.go { background: #000; color: #fff; }
+
+  /* ---------- ⑦ 클라이언트 흐르는 줄 (Magic UI Marquee) ---------- */
+  .marquee { display: none; overflow: hidden; padding: 28px 0; border-top: 1px solid #e8e8e8; border-bottom: 1px solid #e8e8e8; margin-bottom: 0; --dur: 80s; }
+  body.f-marquee .marquee { display: flex; }
+  .marquee .track { display: flex; flex: none; gap: 44px; padding-right: 44px; animation: mq var(--dur) linear infinite; font-size: clamp(20px, 2vw, 30px); font-weight: 600; letter-spacing: -0.02em; color: var(--soft); white-space: nowrap; }
+  .marquee:hover .track { animation-play-state: paused; }
+  .marquee .track span:hover { color: #000; }
+  @keyframes mq { to { transform: translateX(-100%); } }
+  .mq-label { display: none; padding: 80px var(--g) 14px; font-size: 13px; font-weight: 600; }
+  body.f-marquee .mq-label { display: block; }
+
+  /* ---------- ⑧ 종이 질감 (Magic UI Noise Texture · Cult UI Background Image Texture) ---------- */
+  body.f-noise::before {
+    content: ""; position: fixed; inset: 0; z-index: 100; pointer-events: none; opacity: .09; mix-blend-mode: multiply;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .9 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  /* ---------- ⑨ PDF 버튼 채우기 (Uiverse 버튼 스타일) ---------- */
+  body.f-fill .pdf-btn { isolation: isolate; transition: color .25s; }
+  body.f-fill .pdf-btn::before { content: ""; position: absolute; inset: 0; z-index: -1; background: #000; transform: scaleX(0); transform-origin: left; transition: transform .3s ease; border-radius: inherit; }
+  body.f-fill .pdf-btn:hover { background: transparent; color: #fff; }
+  body.f-fill .pdf-btn:hover::before { transform: none; }
+
+  .foot-end { padding: 40px var(--g) 120px; font-size: 12px; color: var(--muted); }
+
+  @media (prefers-reduced-motion: reduce) { .marquee .track { animation: none; } }
+</style>
+</head>
+<body class="f-command f-pointer f-ticker f-stagger f-sheet f-marquee f-fill">
+  <header class="site-header">
+    <a class="logo" href="../" aria-label="디자인드바이연 홈"><img src="../source/logo.svg" alt="디자인드바이연"></a>
+    <nav class="nav">
+      <button type="button" class="search" data-cmd>검색 <kbd>Ctrl K</kbd></button>
+      <button class="on">WORK</button><button>ACTIVITY</button><button>CONTACT</button>
+    </nav>
+  </header>
+
+  <section class="sentence slim" id="sentence"></section>
+  <div class="actions" id="actions"><p class="count" id="count"></p></div>
+
+  <p class="acc-label">대표작</p>
+  <div class="acc" id="acc"></div>
+
+  <main id="grid" class="grid"></main>
+
+  <p class="mq-label">함께한 곳</p>
+  <div class="marquee" id="marquee"></div>
+  <p class="foot-end">© 디자인드바이연</p>
+
+  <div class="topbar" id="topbar"></div>
+  <div class="pointer" id="pointer"></div>
+  <dialog class="cmd" id="cmd"></dialog>
+  <dialog class="sheet" id="sheet"></dialog>
+
+  <aside class="panel" id="panel">
+    <h2>컴포넌트 테스트 <button type="button" data-min>접기</button></h2>
+    <div id="toggles"></div>
+  </aside>
+
+<script src="../shared.js"></script>
+<script src="common.js"></script>
+<script>
+const FEATURES = [
+  ["command", "⌘K 검색", "shadcn/ui · Command", "Ctrl+K 또는 / 로 제목·클라이언트·태그 검색. ↑↓ Enter"],
+  ["pointer", "커서 알약", "Magic UI · Pointer / Aceternity · Tooltip Card", "작업 위에서 커서가 작업 종류 색 알약이 됨"],
+  ["ticker", "숫자 굴리기", "Magic UI · Number Ticker", "필터를 바꾸면 작업 수가 짧게 세어짐"],
+  ["stagger", "차례로 나타나기", "Magic UI · Blur Fade (블러 없이)", "필터를 바꾸면 타일이 순서대로 떠오름"],
+  ["sheet", "태그 시트", "shadcn/ui · Drawer", "스크롤 후 위 바의 '태그 고르기' → 아래에서 시트가 올라옴"],
+  ["marquee", "클라이언트 흐르는 줄", "Magic UI · Marquee", "페이지 끝에 함께한 클라이언트 이름이 천천히 흐름"],
+  ["fill", "PDF 버튼 채우기", "Uiverse · 버튼", "마우스를 올리면 왼쪽부터 검정이 채워짐"],
+  ["accordion", "대표작 아코디언", "21st.dev · Interactive Image Accordion", "필터 아래 대표작 5개. 올리면 넓어짐 (기본 꺼짐)"],
+  ["noise", "종이 질감", "Magic UI · Noise Texture / Cult UI · Background Image Texture", "화면 전체에 옅은 종이 입자 (기본 꺼짐)"],
+];
+const on = (f) => document.body.classList.contains("f-" + f);
+
+$("#toggles").innerHTML = FEATURES.map(([k, name, src, desc]) => `
+  <label title="${desc}"><input type="checkbox" data-f="${k}" ${on(k) ? "checked" : ""}><b>${name}</b><small>${src}</small></label>`).join("");
+$("#toggles").addEventListener("change", (e) => {
+  document.body.classList.toggle("f-" + e.target.dataset.f, e.target.checked);
+  if (e.target.dataset.f === "stagger" && e.target.checked) render();
+});
+document.querySelector("[data-min]").addEventListener("click", (e) => {
+  const min = $("#panel").classList.toggle("min");
+  e.target.textContent = min ? "펼치기" : "접기";
+});
+
+// ---------- 공통: 문장 · 그리드 ----------
+const chip = (t, extra = "") => {
+  const c = P.colorOf.get(t);
+  return `<button type="button" class="chip${c ? " colored" : ""}${P.sel.has(t) ? " on" : ""}"${c ? ` style="--c:${c}"` : ""} data-tag="${P.esc(t)}"${extra}>${P.esc(t)}</button>`;
+};
+function sentence() {
+  const sep = '<span class="w">, </span>';
+  $("#sentence").classList.toggle("has-sel", P.sel.size > 0);
+  $("#sentence").innerHTML = `<span class="w">그래픽 디자이너 김도연입니다.</span><br>
+    ${P.kinds.map((t) => chip(t)).join(sep)} <span class="w">작업으로</span><br>
+    ${P.genres.map((t) => chip(t)).join(sep)} <span class="w">등을 만듭니다.</span>
+    <button type="button" class="pdf-btn"><span class="btn-label">PDF로 다운로드</span> ↓</button>`;
+}
+
+let shown = 0;
+function render() {
+  const v = P.visible();
+  sentence();
+  ticker(v.length);
+  $("#grid").innerHTML = v.map((w, i) => `
+    <article class="tile stag" style="--d:${Math.min(i, 15) * 35}ms" data-id="${P.esc(w.id)}"><a class="tile-link" href="../work.html?w=${encodeURIComponent(w.id)}">
+      <span class="tile-btn"><img class="loaded" src="${P.esc(P.cover(w))}" alt="" loading="lazy"></span>
+      <span class="tile-head"><span class="tile-title">${P.esc(w.title)}</span><span class="tile-year">${P.esc(w.year || "")}</span></span>
+    </a></article>`).join("");
+  topbar(v.length);
+  if (sheetOpen()) sheetBody();
+  const last = [...P.sel].reverse().find((t) => P.colorOf.get(t));
+  setLogoColor(last && P.colorOf.get(last));
+}
+
+// ---------- ③ 숫자 굴리기 ----------
+function ticker(n) {
+  const total = P.data.works.length;
+  const set = (x) => ($("#count").innerHTML = `<b>${x}</b> / ${total}개 작업${P.sel.size ? ' <button type="button" data-clear>모두 보기</button>' : ""}`);
+  const from = shown;
+  shown = n;
+  if (!on("ticker") || from === n) return set(n);
+  const t0 = performance.now(), dur = 380;
+  const step = (t) => {
+    const p = Math.min(1, (t - t0) / dur);
+    const e = 1 - Math.pow(1 - p, 3);
+    set(Math.round(from + (n - from) * e));
+    if (p < 1 && shown === n) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+// ---------- ② 커서 알약 ----------
+const ptr = $("#pointer");
+const dark = (hex) => { const n = parseInt(hex.slice(1), 16); return ((n >> 16) * .3 + (n >> 8 & 255) * .59 + (n & 255) * .11) < 110; };
+document.addEventListener("mousemove", (e) => {
+  const tile = on("pointer") && e.target.closest(".tile, .acc a");
+  if (!tile) return ptr.classList.remove("show");
+  const w = P.data.works.find((x) => x.id === tile.dataset.id);
+  if (!w) return;
+  const color = w.tags.map((t) => P.colorOf.get(t)).find(Boolean) || "#111";
+  if (ptr.dataset.id !== w.id) {
+    ptr.dataset.id = w.id;
+    ptr.innerHTML = `${P.esc(w.title)}${w.client ? `<small>${P.esc(w.client)}</small>` : ""}`;
+    ptr.style.setProperty("--c", color);
+    ptr.classList.toggle("dark", color === "#111" || dark(color));
+    ptr.classList.toggle("with-sub", !!w.client);
+  }
+  const x = Math.min(e.clientX + 14, innerWidth - ptr.offsetWidth - 8);
+  ptr.style.transform = `translate(${x}px, ${e.clientY + 14}px)`;
+  ptr.classList.add("show");
+});
+
+addEventListener("scroll", () => ptr.classList.remove("show"), { passive: true });
+
+// ---------- ① ⌘K 검색 ----------
+const cmd = $("#cmd");
+let hits = [], cur = 0;
+const norm = (s) => String(s || "").toLowerCase().replace(/\s+/g, "");
+function openCmd() {
+  if (!on("command")) return;
+  cmd.innerHTML = `<input id="q" placeholder="작업 제목, 클라이언트, 태그…" autocomplete="off"><ul id="res"></ul>
+    <footer><span>↑↓ 이동</span><span>Enter 열기</span><span>Esc 닫기</span></footer>`;
+  cmd.showModal();
+  $("#q").addEventListener("input", search);
+  search();
+}
+function search() {
+  const q = norm($("#q").value);
+  const tags = [...P.kinds, ...P.genres].filter((t) => q && norm(t).includes(q)).slice(0, 4);
+  const works = (q ? P.data.works.filter((w) => norm(w.title + w.client + w.tags.join("")).includes(q)) : P.data.works.slice(0, 6)).slice(0, 8);
+  hits = [...tags.map((t) => ({ tag: t })), ...works.map((w) => ({ w }))];
+  cur = 0;
+  let html = "";
+  if (tags.length) html += `<li class="sec">태그로 거르기</li>` + tags.map((t, i) => `<li data-i="${i}"><span class="tg"><span class="chip${P.colorOf.get(t) ? " colored" : ""}" style="--c:${P.colorOf.get(t) || "var(--gray)"}">${P.esc(t)}</span></span><span><b>'${P.esc(t)}' 작업만 보기</b></span><small>${P.data.works.filter((w) => w.tags.includes(t)).length}개</small></li>`).join("");
+  if (works.length) html += `<li class="sec">작업</li>` + works.map((w, j) => `<li data-i="${tags.length + j}">
+      <span class="th" style="background-image:url('${P.esc(P.cover(w))}')"></span>
+      <span><b>${P.esc(w.title)}</b><small>${P.esc([w.client, w.year].filter(Boolean).join(" · "))}</small></span>
+      <span class="dots">${w.tags.filter((t) => P.colorOf.get(t)).map((t) => `<i style="--c:${P.colorOf.get(t)}"></i>`).join("")}</span></li>`).join("");
+  $("#res").innerHTML = html || `<li class="none">'${P.esc($("#q").value)}'에 맞는 작업이 없어요</li>`;
+  mark();
+}
+function mark() {
+  cmd.querySelectorAll("li[data-i]").forEach((li) => li.classList.toggle("on", +li.dataset.i === cur));
+  cmd.querySelector("li.on")?.scrollIntoView({ block: "nearest" });
+}
+function pick(i) {
+  const h = hits[i];
+  if (!h) return;
+  cmd.close();
+  if (h.tag) { if (!P.sel.has(h.tag)) P.toggle(h.tag); $("#grid").scrollIntoView({ behavior: "smooth" }); }
+  else location.href = `../work.html?w=${encodeURIComponent(h.w.id)}`;
+}
+cmd.addEventListener("keydown", (e) => {
+  if (e.key === "ArrowDown") { cur = Math.min(cur + 1, hits.length - 1); mark(); e.preventDefault(); }
+  if (e.key === "ArrowUp") { cur = Math.max(cur - 1, 0); mark(); e.preventDefault(); }
+  if (e.key === "Enter") { pick(cur); e.preventDefault(); }
+});
+cmd.addEventListener("click", (e) => {
+  const li = e.target.closest("li[data-i]");
+  if (li) pick(+li.dataset.i);
+  else if (e.target === cmd) cmd.close();
+});
+document.addEventListener("keydown", (e) => {
+  if ((e.key === "k" && (e.ctrlKey || e.metaKey)) || (e.key === "/" && !/INPUT|TEXTAREA/.test(document.activeElement.tagName))) {
+    e.preventDefault();
+    cmd.open ? cmd.close() : openCmd();
+  }
+});
+
+// ---------- ⑥ 위 바 + 태그 시트 ----------
+const sheet = $("#sheet");
+const sheetOpen = () => sheet.open;
+function topbar(n) {
+  $("#topbar").innerHTML = `<div class="sel">${[...P.sel].map((t) => chip(t)).join("")}</div>
+    <p class="count">${n} / ${P.data.works.length}</p>
+    <button type="button" class="open" data-open-sheet>태그 고르기 ${on("sheet") ? "↑↓" : "↑"}</button>`;
+}
+function sheetBody() {
+  const n = P.visible().length;
+  sheet.innerHTML = `<div class="grip"></div>
+    <h3>작업 종류</h3><div class="chips">${P.kinds.map((t) => chip(t)).join("")}</div>
+    <h3>장르</h3><div class="chips">${P.genres.map((t) => chip(t)).join("")}</div>
+    <div class="done"><button type="button" data-clear>모두 지우기</button><button type="button" class="go" data-close-sheet>작업 ${n}개 보기</button></div>`;
+}
+new IntersectionObserver(([e]) => $("#topbar").classList.toggle("show", !e.isIntersecting && e.boundingClientRect.top < 0)).observe($("#actions"));
+sheet.addEventListener("click", (e) => { if (e.target === sheet) sheet.close(); });
+
+// ---------- ⑤ 대표작 아코디언 / ⑦ 클라이언트 줄 ----------
+function featured() {
+  // 실제로는 info.txt의 '순서:'가 있는 작업을 대표작으로. 여기선 설명이 있는 작업 + 최신작
+  const ws = [...P.data.works].sort((a, b) => (b.description ? 1 : 0) - (a.description ? 1 : 0) || String(b.year).localeCompare(String(a.year))).slice(0, 5);
+  $("#acc").innerHTML = ws.map((w) => {
+    const c = w.tags.map((t) => P.colorOf.get(t)).find(Boolean);
+    return `<a href="../work.html?w=${encodeURIComponent(w.id)}" data-id="${P.esc(w.id)}"><img src="${P.esc(P.cover(w))}" alt=""><span style="--c:${c || "#fff"}">${P.esc(w.title)}</span></a>`;
+  }).join("");
+}
+function marquee() {
+  const names = [...new Set(P.data.works.flatMap((w) => String(w.client || "").split(/\s*,\s*/)).filter(Boolean))];
+  const track = `<div class="track">${names.map((n) => `<span>${P.esc(n)}</span>`).join("")}</div>`;
+  $("#marquee").innerHTML = track + track.replace('class="track"', 'class="track" aria-hidden="true"');
+  $("#marquee").style.setProperty("--dur", `${names.length * 2.2}s`);
+}
+
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("[data-tag]");
+  if (t) return P.toggle(t.dataset.tag);
+  if (e.target.closest("[data-clear]")) return P.clear();
+  if (e.target.closest("[data-cmd]")) return openCmd();
+  if (e.target.closest("[data-close-sheet]")) { sheet.close(); return $("#grid").scrollIntoView({ behavior: "smooth" }); }
+  if (e.target.closest("[data-open-sheet]")) {
+    if (on("sheet")) { sheetBody(); sheet.showModal(); }
+    else scrollTo({ top: $("#sentence").offsetTop - 16, behavior: "smooth" });
+  }
+});
+
+P.onChange(render);
+inlineLogo();
+P.load().then(() => { render(); featured(); marquee(); });
+</script>
+</body>
+</html>
